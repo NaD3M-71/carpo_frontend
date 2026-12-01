@@ -1,19 +1,47 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import {
+  createColumnHelper,
+  rowPaginationFeature,
+  tableFeatures,
+  useTable,
+  type PaginationState,
+} from '@tanstack/react-table'
 import { getArquerosPaginado } from '../api/arqueros'
 import type { ArqueroListItem } from '../types/Arquero'
+
+// La búsqueda y la paginación las resuelve el servidor (manualPagination),
+// así que la tabla solo muestra la página que llega y maneja la navegación.
+const features = tableFeatures({ rowPaginationFeature })
+const helper = createColumnHelper<typeof features, ArqueroListItem>()
+
+const columns = helper.columns([
+  helper.display({
+    id: 'arquero',
+    header: 'Arquero',
+    cell: ({ row }) => (
+      <Link
+        to={`/arqueros/${row.original.id}`}
+        className="block px-4 py-3 hover:bg-white/20 transition"
+      >
+        {row.original.apellido}, {row.original.nombre}
+      </Link>
+    ),
+  }),
+])
 
 const Arqueros = () => {
   const [arqueros, setArqueros] = useState<ArqueroListItem[]>([])
   const [busqueda, setBusqueda] = useState('')
-  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 })
+  const page = pagination.pageIndex + 1
   const [totalPages, setTotalPages] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   // Reinicia a la página 1 cada vez que cambia el texto de búsqueda
   useEffect(() => {
-    setPage(1)
+    setPagination((prev) => ({ ...prev, pageIndex: 0 }))
   }, [busqueda])
 
   useEffect(() => {
@@ -36,6 +64,16 @@ const Arqueros = () => {
     return () => clearTimeout(timeout)
   }, [page, busqueda])
 
+  const table = useTable({
+    features,
+    columns,
+    data: arqueros,
+    manualPagination: true,
+    pageCount: totalPages,
+    state: { pagination },
+    onPaginationChange: setPagination,
+  })
+
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 text-white space-y-6">
       <h1 className="text-3xl font-bold text-center">🏹 Arqueros</h1>
@@ -55,16 +93,31 @@ const Arqueros = () => {
       ) : arqueros.length === 0 ? (
         <p className="text-center text-white/70">No se encontraron arqueros.</p>
       ) : (
-        <div className="rounded-xl bg-white/10 divide-y divide-white/10">
-          {arqueros.map((arquero) => (
-            <Link
-              key={arquero.id}
-              to={`/arqueros/${arquero.id}`}
-              className="block px-4 py-3 hover:bg-white/20 transition"
-            >
-              {arquero.apellido}, {arquero.nombre}
-            </Link>
-          ))}
+        <div className="rounded-xl bg-white/10">
+          <table className="w-full">
+            <thead className="sr-only">
+              {table.getHeaderGroups().map((group) => (
+                <tr key={group.id}>
+                  {group.headers.map((header) => (
+                    <th key={header.id}>
+                      {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                    </th>
+                  ))}
+                </tr>
+              ))}
+            </thead>
+            <tbody className="divide-y divide-white/10">
+              {table.getRowModel().rows.map((row) => (
+                <tr key={row.id}>
+                  {row.getAllCells().map((cell) => (
+                    <td key={cell.id}>
+                      <table.FlexRender cell={cell} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 
@@ -72,8 +125,8 @@ const Arqueros = () => {
         <div className="flex items-center justify-center gap-4 pt-4">
           <button
             type="button"
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1}
+            onClick={() => table.previousPage()}
+            disabled={!table.getCanPreviousPage()}
             className="rounded-lg bg-white/10 px-4 py-2 font-semibold hover:bg-white/20 disabled:opacity-40 disabled:hover:bg-white/10"
           >
             Anterior
@@ -83,8 +136,8 @@ const Arqueros = () => {
           </span>
           <button
             type="button"
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            disabled={page >= totalPages}
+            onClick={() => table.nextPage()}
+            disabled={!table.getCanNextPage()}
             className="rounded-lg bg-white/10 px-4 py-2 font-semibold hover:bg-white/20 disabled:opacity-40 disabled:hover:bg-white/10"
           >
             Siguiente

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table'
 import { getInscriptos } from '../../api/torneos'
 import { guardarResultados } from '../../api/resultados'
 import type { Participacion } from '../../types/Participaciones'
@@ -27,129 +28,175 @@ type Agrupados = Record<
   >
 >
 
-const FilaResultado = ({
-  p,
-  resultado,
-  onChange,
-}: {
-  p: Participacion
-  resultado: ResultadoForm
-  onChange: (field: keyof ResultadoForm, value: ResultadoForm[keyof ResultadoForm]) => void
-}) => (
-  <tr className="even:bg-sky-50/50">
-    <td className="border px-2 py-1">
-      {getNombreCompletoParticipante(p)}
-      {p.esInvitado && (
-        <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-700">
-          Invitado
-        </span>
-      )}
-    </td>
-    <td className="border px-2 py-1">
-      <input
-        type="number"
-        title="Puntaje de clasificación"
-        className="w-20 border px-1"
-        value={resultado.puntajeClasificacion ?? ''}
-        onChange={e =>
-          onChange('puntajeClasificacion', e.target.value === '' ? undefined : Number(e.target.value))
-        }
-      />
-    </td>
-    <td className="border px-2 py-1">
-      <input
-        type="number"
-        title="Posición de clasificación"
-        className="w-16 border px-1"
-        value={resultado.posicionClasificacion ?? ''}
-        onChange={e =>
-          onChange('posicionClasificacion', e.target.value === '' ? undefined : Number(e.target.value))
-        }
-      />
-    </td>
-    <td className="border px-2 py-1">
-      <input
-        type="number"
-        title="Posición final"
-        className="w-16 border px-1"
-        value={resultado.posicionFinal ?? ''}
-        onChange={e =>
-          onChange('posicionFinal', e.target.value === '' ? undefined : Number(e.target.value))
-        }
-      />
-    </td>
-    <td className="border px-2 py-1 text-center">
-      <input
-        type="checkbox"
-        title="Es mejor clasificación"
-        checked={resultado.esMejorClasificacion ?? false}
-        onChange={e => onChange('esMejorClasificacion', e.target.checked)}
-      />
-    </td>
-    <td className="border px-2 py-1">
-      <select
-        title="Medalla"
-        className="border"
-        value={resultado.medalla ?? ''}
-        onChange={e =>
-          onChange('medalla', e.target.value === '' ? undefined : (e.target.value as Medalla))
-        }
-      >
-        <option value="">-</option>
-        <option value="ORO">ORO</option>
-        <option value="PLATA">PLATA</option>
-        <option value="BRONCE">BRONCE</option>
-      </select>
-    </td>
-    <td className="border px-2 py-1">
-      <input
-        type="number"
-        title="Puntos extra"
-        className="w-16 border px-1"
-        value={resultado.puntosExtra ?? ''}
-        onChange={e =>
-          onChange('puntosExtra', e.target.value === '' ? undefined : Number(e.target.value))
-        }
-      />
-    </td>
-  </tr>
-)
+type CambiarResultado = (
+  id: number,
+  field: keyof ResultadoForm,
+  value: ResultadoForm[keyof ResultadoForm]
+) => void
 
-const TablaGrupo = ({
-  lista,
-  resultados,
-  onChangeResultado,
-}: {
-  lista: Participacion[]
+// Los valores que se están cargando viven en el componente padre. Las columnas
+// de la tabla son fijas, así que las celdas leen los valores desde este contexto.
+const ResultadosContext = createContext<{
   resultados: Record<number, ResultadoForm>
-  onChangeResultado: (id: number, field: keyof ResultadoForm, value: ResultadoForm[keyof ResultadoForm]) => void
-}) => (
-  <div className="overflow-x-auto">
-    <table className="w-full border text-sm bg-white">
-      <thead className="bg-sky-50">
-        <tr>
-          <th className="border px-2 py-1 text-left">Arquero</th>
-          <th className="border px-2 py-1">Clasif.</th>
-          <th className="border px-2 py-1">Pos. Clasif.</th>
-          <th className="border px-2 py-1">Pos. Final</th>
-          <th className="border px-2 py-1">Mejor</th>
-          <th className="border px-2 py-1">Medalla</th>
-          <th className="border px-2 py-1">Pts. Extra</th>
-        </tr>
-      </thead>
-      <tbody>
-        {lista.map(p => (
-          <FilaResultado
-            key={p.id}
-            p={p}
-            resultado={resultados[p.id] ?? {}}
-            onChange={(field, value) => onChangeResultado(p.id, field, value)}
-          />
-        ))}
-      </tbody>
-    </table>
-  </div>
-)
+  onChange: CambiarResultado
+}>({ resultados: {}, onChange: () => {} })
+
+const aNumero = (valor: string) => (valor === '' ? undefined : Number(valor))
+
+const CeldaNumero = ({
+  id,
+  campo,
+  titulo,
+  ancho,
+}: {
+  id: number
+  campo: 'puntajeClasificacion' | 'posicionClasificacion' | 'posicionFinal' | 'puntosExtra'
+  titulo: string
+  ancho: string
+}) => {
+  const { resultados, onChange } = useContext(ResultadosContext)
+  return (
+    <input
+      type="number"
+      title={titulo}
+      className={`${ancho} border px-1`}
+      value={resultados[id]?.[campo] ?? ''}
+      onChange={e => onChange(id, campo, aNumero(e.target.value))}
+    />
+  )
+}
+
+const CeldaMejor = ({ id }: { id: number }) => {
+  const { resultados, onChange } = useContext(ResultadosContext)
+  return (
+    <input
+      type="checkbox"
+      title="Es mejor clasificación"
+      checked={resultados[id]?.esMejorClasificacion ?? false}
+      onChange={e => onChange(id, 'esMejorClasificacion', e.target.checked)}
+    />
+  )
+}
+
+const CeldaMedalla = ({ id }: { id: number }) => {
+  const { resultados, onChange } = useContext(ResultadosContext)
+  return (
+    <select
+      title="Medalla"
+      className="border"
+      value={resultados[id]?.medalla ?? ''}
+      onChange={e =>
+        onChange(id, 'medalla', e.target.value === '' ? undefined : (e.target.value as Medalla))
+      }
+    >
+      <option value="">-</option>
+      <option value="ORO">ORO</option>
+      <option value="PLATA">PLATA</option>
+      <option value="BRONCE">BRONCE</option>
+    </select>
+  )
+}
+
+// Tabla de carga: no ordena ni filtra, porque reordenar filas mientras se
+// escribe sería confuso. Solo usa TanStack Table para definir columnas y filas.
+const features = tableFeatures({})
+const helper = createColumnHelper<typeof features, Participacion>()
+
+const columns = helper.columns([
+  helper.display({
+    id: 'arquero',
+    header: 'Arquero',
+    cell: ({ row }) => (
+      <>
+        {getNombreCompletoParticipante(row.original)}
+        {row.original.esInvitado && (
+          <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-700">
+            Invitado
+          </span>
+        )}
+      </>
+    ),
+  }),
+  helper.display({
+    id: 'puntajeClasificacion',
+    header: 'Clasif.',
+    cell: ({ row }) => (
+      <CeldaNumero id={row.original.id} campo="puntajeClasificacion" titulo="Puntaje de clasificación" ancho="w-20" />
+    ),
+  }),
+  helper.display({
+    id: 'posicionClasificacion',
+    header: 'Pos. Clasif.',
+    cell: ({ row }) => (
+      <CeldaNumero id={row.original.id} campo="posicionClasificacion" titulo="Posición de clasificación" ancho="w-16" />
+    ),
+  }),
+  helper.display({
+    id: 'posicionFinal',
+    header: 'Pos. Final',
+    cell: ({ row }) => (
+      <CeldaNumero id={row.original.id} campo="posicionFinal" titulo="Posición final" ancho="w-16" />
+    ),
+  }),
+  helper.display({
+    id: 'esMejorClasificacion',
+    header: 'Mejor',
+    cell: ({ row }) => <CeldaMejor id={row.original.id} />,
+  }),
+  helper.display({
+    id: 'medalla',
+    header: 'Medalla',
+    cell: ({ row }) => <CeldaMedalla id={row.original.id} />,
+  }),
+  helper.display({
+    id: 'puntosExtra',
+    header: 'Pts. Extra',
+    cell: ({ row }) => (
+      <CeldaNumero id={row.original.id} campo="puntosExtra" titulo="Puntos extra" ancho="w-16" />
+    ),
+  }),
+])
+
+const TablaGrupo = ({ lista }: { lista: Participacion[] }) => {
+  const table = useTable({ features, columns, data: lista })
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border text-sm bg-white">
+        <thead className="bg-sky-50">
+          {table.getHeaderGroups().map(group => (
+            <tr key={group.id}>
+              {group.headers.map(header => (
+                <th
+                  key={header.id}
+                  className={`border px-2 py-1 ${header.column.id === 'arquero' ? 'text-left' : ''}`}
+                >
+                  {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                </th>
+              ))}
+            </tr>
+          ))}
+        </thead>
+        <tbody>
+          {table.getRowModel().rows.map(row => (
+            <tr key={row.id} className="even:bg-sky-50/50">
+              {row.getAllCells().map(cell => (
+                <td
+                  key={cell.id}
+                  className={`border px-2 py-1 ${
+                    cell.column.id === 'esMejorClasificacion' ? 'text-center' : ''
+                  }`}
+                >
+                  <table.FlexRender cell={cell} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
 
 const ResultadosTorneo = () => {
   const { id } = useParams()
@@ -202,19 +249,24 @@ const ResultadosTorneo = () => {
     alert('Resultados guardados correctamente')
   }
 
+  const agrupados = useMemo(
+    () =>
+      inscriptos.reduce<Agrupados>((acc, p) => {
+        const cat = p.categoriaEspecifica.nombre
+        const sexo = p.categoriaEspecifica.requiereSexo ? p.sexo : 'UNISEX'
+        acc[p.tipoArco] ??= {}
+        acc[p.tipoArco][cat] ??= {}
+        acc[p.tipoArco][cat][sexo] ??= []
+        acc[p.tipoArco][cat][sexo].push(p)
+        return acc
+      }, {}),
+    [inscriptos]
+  )
+
   if (loading) return <p className="text-white p-8">Cargando...</p>
 
-  const agrupados = inscriptos.reduce<Agrupados>((acc, p) => {
-    const cat = p.categoriaEspecifica.nombre
-    const sexo = p.categoriaEspecifica.requiereSexo ? p.sexo : 'UNISEX'
-    acc[p.tipoArco] ??= {}
-    acc[p.tipoArco][cat] ??= {}
-    acc[p.tipoArco][cat][sexo] ??= []
-    acc[p.tipoArco][cat][sexo].push(p)
-    return acc
-  }, {})
-
   return (
+    <ResultadosContext.Provider value={{ resultados, onChange: handleChange }}>
     <div className="mx-auto max-w-5xl px-6 py-10 space-y-10">
       <h2 className="text-2xl font-bold text-white">Carga de resultados</h2>
 
@@ -235,11 +287,7 @@ const ResultadosTorneo = () => {
                   {sexo !== 'UNISEX' && (
                     <p className="text-sm text-white/50 mb-1">{sexo}</p>
                   )}
-                  <TablaGrupo
-                    lista={lista}
-                    resultados={resultados}
-                    onChangeResultado={handleChange}
-                  />
+                  <TablaGrupo lista={lista} />
                 </div>
               ))}
             </div>
@@ -255,6 +303,7 @@ const ResultadosTorneo = () => {
         Guardar resultados
       </button>
     </div>
+    </ResultadosContext.Provider>
   )
 }
 

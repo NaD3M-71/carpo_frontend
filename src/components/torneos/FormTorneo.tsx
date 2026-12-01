@@ -1,6 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
+import { useForm } from '@tanstack/react-form'
 import { crearTorneo, actualizarTorneo, type TorneoPayload } from '../../api/torneos'
 import type { Torneo, EstadoTorneo } from '../../types/Torneo'
+import { ErrorCampo } from '../forms/CampoForm'
+import { claseInput } from '../forms/campoUtils'
 
 interface Props {
   torneo?: Torneo
@@ -9,7 +12,20 @@ interface Props {
 }
 
 const MODALIDADES = ['3D', 'SALA', 'CAMPO', 'MULTI_TARGET', 'AIRE_LIBRE']
-const ESTADOS = ['ABIERTO', 'CERRADO']
+const ESTADOS: EstadoTorneo[] = ['ABIERTO', 'CERRADO']
+
+interface TorneoFormValues {
+  nombre: string
+  modalidad: string
+  anio: number
+  lugar: string
+  fechaInicio: string
+  fechaFin: string
+  fechaLimiteInscripcion: string
+  descripcion: string
+  esCopaCARPO: boolean
+  estado: EstadoTorneo
+}
 
 const toInputDate = (isoString?: string | null) => {
   if (!isoString) return ''
@@ -20,22 +36,60 @@ const toInputDate = (isoString?: string | null) => {
 // de dia al mostrarla en hora local. A medianoche UTC se veria el dia anterior.
 const toStoredDate = (fecha: string) => `${fecha}T12:00:00Z`
 
+const requerido = (mensaje: string) => ({ value }: { value: string }) =>
+  value.trim() ? undefined : mensaje
+
+const INPUT = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500'
+
 const FormTorneo = ({ torneo, onClose, onSuccess }: Props) => {
   const esEdicion = !!torneo
-
-  const [nombre, setNombre] = useState(torneo?.nombre ?? '')
-  const [modalidad, setModalidad] = useState(torneo?.modalidad ?? '')
-  const [fechaInicio, setFechaInicio] = useState(toInputDate(torneo?.fechaInicio))
-  const [fechaFin, setFechaFin] = useState(toInputDate(torneo?.fechaFin))
-  const [fechaLimiteInscripcion, setFechaLimiteInscripcion] = useState(toInputDate(torneo?.fechaLimiteInscripcion))
-  const [lugar, setLugar] = useState(torneo?.lugar ?? '')
-  const [anio, setAnio] = useState(torneo?.anio ?? new Date().getFullYear())
-  const [descripcion, setDescripcion] = useState(torneo?.descripcion ?? '')
-  const [esCopaCARPO, setEsCopaCARPO] = useState(torneo?.esCopaCARPO ?? false)
-  const [estado, setEstado] = useState(torneo?.estado ?? 'ABIERTO')
-
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
+  const form = useForm({
+    defaultValues: {
+      nombre: torneo?.nombre ?? '',
+      modalidad: torneo?.modalidad ?? '',
+      anio: torneo?.anio ?? new Date().getFullYear(),
+      lugar: torneo?.lugar ?? '',
+      fechaInicio: toInputDate(torneo?.fechaInicio),
+      fechaFin: toInputDate(torneo?.fechaFin),
+      fechaLimiteInscripcion: toInputDate(torneo?.fechaLimiteInscripcion),
+      descripcion: torneo?.descripcion ?? '',
+      esCopaCARPO: torneo?.esCopaCARPO ?? false,
+      estado: torneo?.estado ?? 'ABIERTO',
+    } as TorneoFormValues,
+    onSubmit: async ({ value }) => {
+      setError('')
+
+      const payload: TorneoPayload = {
+        nombre: value.nombre.trim(),
+        modalidad: value.modalidad,
+        fechaInicio: toStoredDate(value.fechaInicio),
+        lugar: value.lugar.trim(),
+        anio: value.anio,
+        ...(value.fechaFin && { fechaFin: toStoredDate(value.fechaFin) }),
+        ...(value.fechaLimiteInscripcion && {
+          fechaLimiteInscripcion: toStoredDate(value.fechaLimiteInscripcion),
+        }),
+        ...(value.descripcion && { descripcion: value.descripcion }),
+        esCopaCARPO: value.esCopaCARPO,
+        estado: value.estado,
+      }
+
+      try {
+        if (esEdicion) {
+          await actualizarTorneo(torneo.id, payload)
+        } else {
+          await crearTorneo(payload)
+        }
+        onSuccess()
+        onClose()
+      } catch (err) {
+        console.error(err)
+        setError('No se pudo guardar el torneo. Revisá los datos e intentá de nuevo.')
+      }
+    },
+  })
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -44,40 +98,6 @@ const FormTorneo = ({ torneo, onClose, onSuccess }: Props) => {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault()
-    setError('')
-
-    const payload: TorneoPayload = {
-      nombre,
-      modalidad,
-      fechaInicio: toStoredDate(fechaInicio),
-      lugar,
-      anio,
-      ...(fechaFin && { fechaFin: toStoredDate(fechaFin) }),
-      ...(fechaLimiteInscripcion && { fechaLimiteInscripcion: toStoredDate(fechaLimiteInscripcion) }),
-      ...(descripcion && { descripcion }),
-      esCopaCARPO,
-      estado,
-    }
-
-    try {
-      setLoading(true)
-      if (esEdicion) {
-        await actualizarTorneo(torneo.id, payload)
-      } else {
-        await crearTorneo(payload)
-      }
-      onSuccess()
-      onClose()
-    } catch (err) {
-      console.error(err)
-      setError('No se pudo guardar el torneo. Revisá los datos e intentá de nuevo.')
-    } finally {
-      setLoading(false)
-    }
-  }
 
   return (
     <div
@@ -98,154 +118,267 @@ const FormTorneo = ({ torneo, onClose, onSuccess }: Props) => {
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            form.handleSubmit()
+          }}
+          className="px-6 py-5 space-y-4"
+        >
           {error && (
             <p className="rounded-lg bg-red-50 border border-red-200 text-red-700 px-4 py-2 text-sm">
               {error}
             </p>
           )}
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Nombre *</label>
-            <input
-              type="text"
-              value={nombre}
-              onChange={e => setNombre(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-              required
-              maxLength={150}
-            />
-          </div>
+          <form.Field
+            name="nombre"
+            validators={{
+              onBlur: requerido('El nombre es obligatorio'),
+              onChange: ({ value }) => (value.length > 150 ? 'Máximo 150 caracteres' : undefined),
+            }}
+          >
+            {(field) => (
+              <div>
+                <label htmlFor="nombre" className="block text-sm font-medium text-gray-700 mb-1">Nombre *</label>
+                <input
+                  id="nombre"
+                  type="text"
+                  value={field.state.value}
+                  onBlur={field.handleBlur}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                  className={claseInput(field, INPUT)}
+                />
+                <ErrorCampo field={field} />
+              </div>
+            )}
+          </form.Field>
 
           <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Modalidad *</label>
-              <select
-                value={modalidad}
-                onChange={e => setModalidad(e.target.value)}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-                required
-              >
-                <option value="" disabled>Seleccionar</option>
-                {MODALIDADES.map(m => (
-                  <option key={m} value={m}>{m.replace('_', ' ')}</option>
-                ))}
-              </select>
-            </div>
+            <form.Field name="modalidad" validators={{ onBlur: requerido('Elegí una modalidad') }}>
+              {(field) => (
+                <div>
+                  <label htmlFor="modalidad" className="block text-sm font-medium text-gray-700 mb-1">Modalidad *</label>
+                  <select
+                    id="modalidad"
+                    value={field.state.value}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    className={claseInput(field, INPUT)}
+                  >
+                    <option value="" disabled>Seleccionar</option>
+                    {MODALIDADES.map((m) => (
+                      <option key={m} value={m}>{m.replace('_', ' ')}</option>
+                    ))}
+                  </select>
+                  <ErrorCampo field={field} />
+                </div>
+              )}
+            </form.Field>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Año *</label>
-              <input
-                type="number"
-                value={anio}
-                onChange={e => setAnio(Number(e.target.value))}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-                min={2000}
-                max={2100}
-                required
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Lugar *</label>
-            <input
-              type="text"
-              value={lugar}
-              onChange={e => setLugar(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-              required
-              maxLength={100}
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Fecha inicio *</label>
-              <input
-                type="date"
-                value={fechaInicio}
-                onChange={e => setFechaInicio(e.target.value)}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Fecha fin</label>
-              <input
-                type="date"
-                value={fechaFin}
-                onChange={e => setFechaFin(e.target.value)}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Fecha límite de inscripción</label>
-            <input
-              type="date"
-              value={fechaLimiteInscripcion}
-              onChange={e => setFechaLimiteInscripcion(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Descripción</label>
-            <textarea
-              value={descripcion}
-              onChange={e => setDescripcion(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-              rows={3}
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Estado</label>
-              <select
-                value={estado}
-                onChange={e => setEstado(e.target.value as EstadoTorneo)}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-              >
-                {ESTADOS.map(s => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center gap-2 pt-6">
-              <input
-                type="checkbox"
-                id="esCopaCARPO"
-                checked={esCopaCARPO}
-                onChange={e => setEsCopaCARPO(e.target.checked)}
-                className="h-4 w-4 accent-red-600"
-              />
-              <label htmlFor="esCopaCARPO" className="text-sm font-medium text-gray-700">
-                Copa CARPO
-              </label>
-            </div>
-          </div>
-
-          <div className="flex gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 rounded-lg border border-gray-300 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+            <form.Field
+              name="anio"
+              validators={{
+                onChange: ({ value }) =>
+                  !Number.isInteger(value) || value < 2000 || value > 2100
+                    ? 'Ingresá un año entre 2000 y 2100'
+                    : undefined,
+              }}
             >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex-1 rounded-lg bg-red-600 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
-            >
-              {loading ? 'Guardando...' : esEdicion ? 'Guardar cambios' : 'Crear torneo'}
-            </button>
+              {(field) => (
+                <div>
+                  <label htmlFor="anio" className="block text-sm font-medium text-gray-700 mb-1">Año *</label>
+                  <input
+                    id="anio"
+                    type="number"
+                    value={field.state.value}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(Number(e.target.value))}
+                    className={claseInput(field, INPUT)}
+                  />
+                  <ErrorCampo field={field} />
+                </div>
+              )}
+            </form.Field>
           </div>
+
+          <form.Field
+            name="lugar"
+            validators={{
+              onBlur: requerido('El lugar es obligatorio'),
+              onChange: ({ value }) => (value.length > 100 ? 'Máximo 100 caracteres' : undefined),
+            }}
+          >
+            {(field) => (
+              <div>
+                <label htmlFor="lugar" className="block text-sm font-medium text-gray-700 mb-1">Lugar *</label>
+                <input
+                  id="lugar"
+                  type="text"
+                  value={field.state.value}
+                  onBlur={field.handleBlur}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                  className={claseInput(field, INPUT)}
+                />
+                <ErrorCampo field={field} />
+              </div>
+            )}
+          </form.Field>
+
+          <div className="grid grid-cols-2 gap-4">
+            <form.Field
+              name="fechaInicio"
+              validators={{ onBlur: requerido('La fecha de inicio es obligatoria') }}
+            >
+              {(field) => (
+                <div>
+                  <label htmlFor="fechaInicio" className="block text-sm font-medium text-gray-700 mb-1">Fecha inicio *</label>
+                  <input
+                    id="fechaInicio"
+                    type="date"
+                    value={field.state.value}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    className={claseInput(field, INPUT)}
+                  />
+                  <ErrorCampo field={field} />
+                </div>
+              )}
+            </form.Field>
+
+            {/* Se vuelve a validar cuando cambia la fecha de inicio */}
+            <form.Field
+              name="fechaFin"
+              validators={{
+                onChangeListenTo: ['fechaInicio'],
+                onChange: ({ value, fieldApi }) => {
+                  const inicio = fieldApi.form.getFieldValue('fechaInicio')
+                  return value && inicio && value < inicio
+                    ? 'No puede ser anterior al inicio'
+                    : undefined
+                },
+              }}
+            >
+              {(field) => (
+                <div>
+                  <label htmlFor="fechaFin" className="block text-sm font-medium text-gray-700 mb-1">Fecha fin</label>
+                  <input
+                    id="fechaFin"
+                    type="date"
+                    value={field.state.value}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    className={claseInput(field, INPUT)}
+                  />
+                  <ErrorCampo field={field} />
+                </div>
+              )}
+            </form.Field>
+          </div>
+
+          <form.Field
+            name="fechaLimiteInscripcion"
+            validators={{
+              onChangeListenTo: ['fechaInicio'],
+              onChange: ({ value, fieldApi }) => {
+                const inicio = fieldApi.form.getFieldValue('fechaInicio')
+                return value && inicio && value > inicio
+                  ? 'No puede ser posterior al inicio del torneo'
+                  : undefined
+              },
+            }}
+          >
+            {(field) => (
+              <div>
+                <label htmlFor="fechaLimite" className="block text-sm font-medium text-gray-700 mb-1">Fecha límite de inscripción</label>
+                <input
+                  id="fechaLimite"
+                  type="date"
+                  value={field.state.value}
+                  onBlur={field.handleBlur}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                  className={claseInput(field, INPUT)}
+                />
+                <ErrorCampo field={field} />
+              </div>
+            )}
+          </form.Field>
+
+          <form.Field name="descripcion">
+            {(field) => (
+              <div>
+                <label htmlFor="descripcion" className="block text-sm font-medium text-gray-700 mb-1">Descripción</label>
+                <textarea
+                  id="descripcion"
+                  rows={3}
+                  value={field.state.value}
+                  onBlur={field.handleBlur}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                  className={INPUT}
+                />
+              </div>
+            )}
+          </form.Field>
+
+          <div className="grid grid-cols-2 gap-4">
+            <form.Field name="estado">
+              {(field) => (
+                <div>
+                  <label htmlFor="estado" className="block text-sm font-medium text-gray-700 mb-1">Estado</label>
+                  <select
+                    id="estado"
+                    value={field.state.value}
+                    onChange={(e) => field.handleChange(e.target.value as EstadoTorneo)}
+                    className={INPUT}
+                  >
+                    {ESTADOS.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </form.Field>
+
+            <form.Field name="esCopaCARPO">
+              {(field) => (
+                <div className="flex items-center gap-2 pt-6">
+                  <input
+                    type="checkbox"
+                    id="esCopaCARPO"
+                    checked={field.state.value}
+                    onChange={(e) => field.handleChange(e.target.checked)}
+                    className="h-4 w-4 accent-red-600"
+                  />
+                  <label htmlFor="esCopaCARPO" className="text-sm font-medium text-gray-700">
+                    Copa CARPO
+                  </label>
+                </div>
+              )}
+            </form.Field>
+          </div>
+
+          <form.Subscribe selector={(s) => s.isSubmitting}>
+            {(isSubmitting) => (
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="flex-1 rounded-lg border border-gray-300 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="flex-1 rounded-lg bg-red-600 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {isSubmitting ? 'Guardando...' : esEdicion ? 'Guardar cambios' : 'Crear torneo'}
+                </button>
+              </div>
+            )}
+          </form.Subscribe>
         </form>
       </div>
     </div>

@@ -18,6 +18,7 @@ import EditarPerfil from './pages/EditarPerfil'
 import CopaCarpoResultados from './pages/CopaCarpoResultados'
 import OlvidePassword from './pages/Auth/OlvidePassword'
 import ResetPassword from './pages/Auth/ResetPassword'
+import DemoTanstack from './pages/DemoTanstack'
 
 function App() {
   const AdminRoute = ({ children }: { children: JSX.Element }) => {
@@ -42,6 +43,7 @@ function App() {
         <Route path="/arqueros" element={<Arqueros />} />
         <Route path="/arqueros/:id" element={<ArqueroDetalle />} />
         <Route path="/galeria" element={<Galeria />} />
+        <Route path="/demo-tanstack" element={<DemoTanstack />} />
         <Route path="/perfil" element={<PerfilArquero />} />
         <Route path="/editar-perfil" element={<EditarPerfil />} />
 
