@@ -5,16 +5,23 @@ interface Props {
   inscriptos: Participacion[]
 }
 
+type Sexos = Record<string, Participacion[]> // MASCULINO | FEMENINO | UNISEX
+
+interface Division {
+  categoriaId: number // se usa para ordenar segun el orden de carga de las categorias
+  nombre: string // nombre especifico (SENIOR, ESCUELA_INICIAL, ESCUELA_80, etc.)
+  sexos: Sexos
+}
+
 type Agrupados = Record<
   string, // tipoArco
   Record<
-    string, // division (SENIOR | ESCUELA)
-    Record<
-      string, // sexo (MASCULINO | FEMENINO | UNISEX)
-      Participacion[]
-    >
+    string, // nombre de la categoria especifica
+    Division
   >
 >
+
+const formatearNombre = (nombre: string) => nombre.replace(/_/g, ' ')
 
 const InscriptosPorCategoria = ({ inscriptos }: Props) => {
   if (inscriptos.length === 0) {
@@ -27,18 +34,20 @@ const InscriptosPorCategoria = ({ inscriptos }: Props) => {
 
   const agrupados = inscriptos.reduce<Agrupados>((acc, inscripto) => {
     const tipoArco = inscripto.tipoArco
-    const division = inscripto.categoriaEspecifica.categoriaGeneral
+    const categoria = inscripto.categoriaEspecifica
+    const nombre = categoria.nombre
 
+    // Solo SENIOR se separa por sexo
     const sexo =
-      division === 'SENIOR'
+      categoria.categoriaGeneral === 'SENIOR'
         ? inscripto.arquero.sexo
         : 'UNISEX'
 
     acc[tipoArco] ??= {}
-    acc[tipoArco][division] ??= {}
-    acc[tipoArco][division][sexo] ??= []
+    acc[tipoArco][nombre] ??= { categoriaId: categoria.id, nombre, sexos: {} }
+    acc[tipoArco][nombre].sexos[sexo] ??= []
 
-    acc[tipoArco][division][sexo].push(inscripto)
+    acc[tipoArco][nombre].sexos[sexo].push(inscripto)
 
     return acc
   }, {})
@@ -52,21 +61,23 @@ const InscriptosPorCategoria = ({ inscriptos }: Props) => {
             {tipoArco}
           </h2>
 
-          {Object.entries(divisiones).map(([division, sexos]) => (
-            <div key={division} className="space-y-4">
-              <h3 className="text-lg font-semibold text-white">
-                {division}
-              </h3>
+          {Object.values(divisiones)
+            .sort((a, b) => a.categoriaId - b.categoriaId)
+            .map(division => (
+              <div key={division.nombre} className="space-y-4">
+                <h3 className="text-lg font-semibold text-white">
+                  {formatearNombre(division.nombre)}
+                </h3>
 
-              {Object.entries(sexos).map(([sexo, lista]) => (
-                <ListaInscriptos
-                  key={sexo}
-                  titulo={sexo}
-                  inscriptos={lista}
-                />
-              ))}
-            </div>
-          ))}
+                {Object.entries(division.sexos).map(([sexo, lista]) => (
+                  <ListaInscriptos
+                    key={sexo}
+                    titulo={sexo}
+                    inscriptos={lista}
+                  />
+                ))}
+              </div>
+            ))}
         </section>
       ))}
     </div>
