@@ -39,8 +39,8 @@ const InscriptosPorCategoria = ({ inscriptos }: Props) => {
 
     // Solo SENIOR se separa por sexo
     const sexo =
-      categoria.categoriaGeneral === 'SENIOR'
-        ? inscripto.arquero.sexo
+      division === 'SENIOR'
+        ? inscripto.sexo
         : 'UNISEX'
 
     acc[tipoArco] ??= {}

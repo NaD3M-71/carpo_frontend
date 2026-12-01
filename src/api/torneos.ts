@@ -3,6 +3,7 @@ import type { Arquero, Participacion, ParticipacionesResponse } from '../types/P
 import type { Arqueros } from '../types/Arquero'
 import type { Torneo, TorneosResponse } from '../types/Torneo'
 import api from './axios'
+import { getArquerosPaginado } from './arqueros'
 
 
 export const getTorneos = async (): Promise<Torneo[]> => {
@@ -44,10 +45,13 @@ export const getInscriptos = async (
 
 export interface InscripcionPayload {
   torneoId: number
-  arqueroId: number
   categoriaEspecificaId: number
   tipoArco: string
   sexo: string
+  arqueroId?: number
+  esInvitado?: boolean
+  invitadoNombre?: string
+  invitadoApellido?: string
 }
 
 export const inscribirseATorneo = async (
@@ -62,11 +66,10 @@ export const inscribirseATorneo = async (
 }
 
 export const desinscribirseDelTorneo = async (
-  torneoId: number,
-  arqueroId: number
+  participacionId: number
 ) => {
   const { data } = await api.delete(
-    `${import.meta.env.VITE_API_URL}/participaciones/${torneoId}/${arqueroId}`
+    `${import.meta.env.VITE_API_URL}/participaciones/${participacionId}`
   )
   return data
 }
@@ -79,16 +82,19 @@ export const getCategoriasPorModalidad = async (modalidad: string) => {
   return data.categoriasEspecificas
 }
 
-export const getArqueros = async ()=>{
-  const res = await fetch(`${import.meta.env.VITE_API_URL}/arqueros`)
+// Trae TODOS los arqueros activos recorriendo las paginas del listado.
+// El endpoint /arqueros esta paginado (25 por pagina), asi que hay que
+// pedir la primera para saber totalPages y luego el resto en paralelo.
+export const getArqueros = async (): Promise<Arquero[]> => {
+  const primera = await getArquerosPaginado(1)
 
-  if (!res.ok) {
-    throw new Error('Error al obtener arqueros')
-  }
+  const restantes = await Promise.all(
+    Array.from({ length: primera.totalPages - 1 }, (_, i) =>
+      getArquerosPaginado(i + 2)
+    )
+  )
 
-  const data: Arquero = await res.json()
-  return data.arqueros
-
+  return [primera, ...restantes].flatMap(p => p.arqueros) as Arquero[]
 }
 
 export const getArqueroById = async (id: number): Promise<Arqueros> => {
@@ -98,4 +104,40 @@ export const getArqueroById = async (id: number): Promise<Arqueros> => {
   }
   const data: Arqueros = await res.json()
   return data.arquero
+}
+
+export interface TorneoPayload {
+  nombre: string
+  modalidad: string
+  fechaInicio: string
+  fechaFin?: string
+  fechaLimiteInscripcion?: string
+  lugar: string
+  anio: number
+  descripcion?: string
+  esCopaCARPO?: boolean
+  estado?: string
+}
+
+export const crearTorneo = async (payload: TorneoPayload) => {
+  const { data } = await api.post(
+    `${import.meta.env.VITE_API_URL}/torneos/create`,
+    payload
+  )
+  return data
+}
+
+export const actualizarTorneo = async (id: number, payload: Partial<TorneoPayload>) => {
+  const { data } = await api.put(
+    `${import.meta.env.VITE_API_URL}/torneos/${id}`,
+    payload
+  )
+  return data
+}
+
+export const eliminarTorneo = async (id: number) => {
+  const { data } = await api.delete(
+    `${import.meta.env.VITE_API_URL}/torneos/${id}`
+  )
+  return data
 }
