@@ -38,10 +38,7 @@ const InscriptosPorCategoria = ({ inscriptos }: Props) => {
     const nombre = categoria.nombre
 
     // Solo SENIOR se separa por sexo
-    const sexo =
-      division === 'SENIOR'
-        ? inscripto.sexo
-        : 'UNISEX'
+    const sexo = categoria.requiereSexo ? inscripto.sexo : 'UNISEX'
 
     acc[tipoArco] ??= {}
     acc[tipoArco][nombre] ??= { categoriaId: categoria.id, nombre, sexos: {} }
