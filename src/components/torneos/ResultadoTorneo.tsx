@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table'
-import { getInscriptos } from '../../api/torneos'
+import { getInscriptos, getTorneoById } from '../../api/torneos'
+import { getEdiciones } from '../../api/ediciones'
 import { guardarResultados } from '../../api/resultados'
 import type { Participacion } from '../../types/Participaciones'
 import { getNombreCompletoParticipante } from '../../utils/participantes'
@@ -39,7 +40,8 @@ type CambiarResultado = (
 const ResultadosContext = createContext<{
   resultados: Record<number, ResultadoForm>
   onChange: CambiarResultado
-}>({ resultados: {}, onChange: () => {} })
+  soloLectura: boolean
+}>({ resultados: {}, onChange: () => {}, soloLectura: false })
 
 const aNumero = (valor: string) => (valor === '' ? undefined : Number(valor))
 
@@ -54,10 +56,11 @@ const CeldaNumero = ({
   titulo: string
   ancho: string
 }) => {
-  const { resultados, onChange } = useContext(ResultadosContext)
+  const { resultados, onChange, soloLectura } = useContext(ResultadosContext)
   return (
     <input
       type="number"
+      disabled={soloLectura}
       title={titulo}
       className={`${ancho} border px-1`}
       value={resultados[id]?.[campo] ?? ''}
@@ -67,10 +70,11 @@ const CeldaNumero = ({
 }
 
 const CeldaMejor = ({ id }: { id: number }) => {
-  const { resultados, onChange } = useContext(ResultadosContext)
+  const { resultados, onChange, soloLectura } = useContext(ResultadosContext)
   return (
     <input
       type="checkbox"
+      disabled={soloLectura}
       title="Es mejor clasificación"
       checked={resultados[id]?.esMejorClasificacion ?? false}
       onChange={e => onChange(id, 'esMejorClasificacion', e.target.checked)}
@@ -79,9 +83,10 @@ const CeldaMejor = ({ id }: { id: number }) => {
 }
 
 const CeldaMedalla = ({ id }: { id: number }) => {
-  const { resultados, onChange } = useContext(ResultadosContext)
+  const { resultados, onChange, soloLectura } = useContext(ResultadosContext)
   return (
     <select
+      disabled={soloLectura}
       title="Medalla"
       className="border"
       value={resultados[id]?.medalla ?? ''}
@@ -205,11 +210,24 @@ const ResultadosTorneo = () => {
   const [inscriptos, setInscriptos] = useState<Participacion[]>([])
   const [resultados, setResultados] = useState<Record<number, ResultadoForm>>({})
   const [loading, setLoading] = useState(true)
+  // Año de la edicion si esta cerrada (los resultados quedan en solo lectura)
+  const [edicionCerrada, setEdicionCerrada] = useState<number | null>(null)
+  const [mensaje, setMensaje] = useState('')
 
   useEffect(() => {
     const fetchData = async () => {
       const data = await getInscriptos(torneoId)
       setInscriptos(data)
+
+      try {
+        const torneo = await getTorneoById(torneoId)
+        if (torneo.edicionId) {
+          const edicion = (await getEdiciones()).find(e => e.id === torneo.edicionId)
+          if (edicion?.estado === 'FINALIZADA') setEdicionCerrada(edicion.anio)
+        }
+      } catch (error) {
+        console.error('No se pudo comprobar la edición del torneo', error)
+      }
 
       const inicial: Record<number, ResultadoForm> = {}
       data.forEach(p => {
@@ -245,8 +263,13 @@ const ResultadosTorneo = () => {
       id: Number(id),
       ...data,
     }))
-    await guardarResultados(torneoId, payload)
-    alert('Resultados guardados correctamente')
+    setMensaje('')
+    try {
+      await guardarResultados(torneoId, payload)
+      alert('Resultados guardados correctamente')
+    } catch (error) {
+      setMensaje(error instanceof Error ? error.message : 'No se pudieron guardar los resultados')
+    }
   }
 
   const agrupados = useMemo(
@@ -266,9 +289,18 @@ const ResultadosTorneo = () => {
   if (loading) return <p className="text-white p-8">Cargando...</p>
 
   return (
-    <ResultadosContext.Provider value={{ resultados, onChange: handleChange }}>
+    <ResultadosContext.Provider
+      value={{ resultados, onChange: handleChange, soloLectura: edicionCerrada !== null }}
+    >
     <div className="mx-auto max-w-5xl px-6 py-10 space-y-10">
       <h2 className="text-2xl font-bold text-white">Carga de resultados</h2>
+
+      {edicionCerrada !== null && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          La edición {edicionCerrada} está cerrada, por eso los resultados están en solo lectura.
+          Un superadmin puede reabrirla desde la pantalla de Ediciones.
+        </p>
+      )}
 
       {Object.entries(agrupados).map(([tipoArco, categorias]) => (
         <section key={tipoArco} className="space-y-6 rounded-xl border border-white/20 bg-white/5 p-6">
@@ -295,10 +327,15 @@ const ResultadosTorneo = () => {
         </section>
       ))}
 
+      {mensaje && (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{mensaje}</p>
+      )}
+
       <button
         type="button"
         onClick={handleGuardar}
-        className="rounded-lg bg-sky-500 px-6 py-2.5 font-semibold text-white hover:bg-sky-400 transition-colors"
+        disabled={edicionCerrada !== null}
+        className="rounded-lg bg-sky-500 px-6 py-2.5 font-semibold text-white hover:bg-sky-400 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
       >
         Guardar resultados
       </button>

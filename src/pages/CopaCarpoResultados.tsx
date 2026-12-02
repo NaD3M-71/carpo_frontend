@@ -7,7 +7,10 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table'
+import { useNavigate, useParams } from 'react-router-dom'
 import { getResultados } from '../api/resultados'
+import { getAnioVigente, getEdiciones } from '../api/ediciones'
+import { ETIQUETA_ESTADO, type Edicion } from '../types/Edicion'
 
 type TipoArco =
   | 'COMPUESTO'
@@ -126,22 +129,46 @@ const CopaCarpoResultados = () => {
   const [resultados, setResultados] = useState<ResultadoAPI[]>([])
   const [filtroActivo, setFiltroActivo] = useState<TipoArco | null>(null)
   const [loading, setLoading] = useState(true)
+  const [ediciones, setEdiciones] = useState<Edicion[]>([])
+  // undefined: todavía se está resolviendo; null: no hay ediciones
+  const [anioVigente, setAnioVigente] = useState<number | null | undefined>(undefined)
+
+  // La URL (/copa-carpo/2026) define la edición; sin año se usa la vigente.
+  const { anio: anioUrl } = useParams()
+  const navigate = useNavigate()
+  const anio = anioUrl ? Number(anioUrl) : anioVigente
+  // Sin edición (null) no hay nada que cargar, así que no se espera respuesta.
+  const cargando = anio === undefined || (anio !== null && loading)
 
   useEffect(() => {
-    const fetchResultados = async () => {
-      try {
-        const data = await getResultados(2026)
-        setResultados(data.tablaGeneral)
-        console.log(data.tablaGeneral);
-      } catch (error) {
-        console.error('Error cargando resultados', error)
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    fetchResultados()
+    getEdiciones().then(setEdiciones).catch(error => console.error('Error cargando ediciones', error))
+    getAnioVigente().then(setAnioVigente)
   }, [])
+
+  // Sin año en la URL se pasa a la URL estable de la edición vigente.
+  useEffect(() => {
+    if (!anioUrl && anioVigente) navigate(`/copa-carpo/${anioVigente}`, { replace: true })
+  }, [anioUrl, anioVigente, navigate])
+
+  useEffect(() => {
+    if (anio === undefined || anio === null || !Number.isInteger(anio)) return
+
+    let vigente = true
+    getResultados(anio)
+      .then(data => {
+        if (vigente) setResultados(data.tablaGeneral ?? [])
+      })
+      .catch(error => {
+        console.error('Error cargando resultados', error)
+        if (vigente) setResultados([])
+      })
+      .finally(() => {
+        if (vigente) setLoading(false)
+      })
+    return () => {
+      vigente = false
+    }
+  }, [anio])
 
   const toggleFiltro = (tipo: TipoArco) => {
     setFiltroActivo(prev => (prev === tipo ? null : tipo))
@@ -169,15 +196,42 @@ const CopaCarpoResultados = () => {
     [resultadosFiltrados]
   )
 
-  if (loading) {
-    return <p className="text-white">Cargando resultados...</p>
-  }
-
   return (
     <div className="mx-auto max-w-5xl px-4 py-10">
       <h1 className="text-3xl font-bold mb-6 text-white">
-        Copa CARPO – Resultados
+        Copa CARPO – Resultados {anio ?? ''}
       </h1>
+
+      {(ediciones.length > 0 || anio) && (
+        <div className="mb-6 flex flex-wrap items-center gap-3">
+          <label htmlFor="edicion" className="text-sm font-semibold text-white">
+            Edición
+          </label>
+          <select
+            id="edicion"
+            value={anio ?? ''}
+            onChange={e => navigate(`/copa-carpo/${e.target.value}`)}
+            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800"
+          >
+            {anio && !ediciones.some(ed => ed.anio === anio) && <option value={anio}>{anio}</option>}
+            {ediciones.map(ed => (
+              <option key={ed.id} value={ed.anio}>
+                {ed.nombre} ({ETIQUETA_ESTADO[ed.estado]})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {cargando && <p className="text-white">Cargando resultados...</p>}
+
+      {!cargando && anio === null && (
+        <p className="text-white">Todavía no hay ediciones de la Copa CARPO.</p>
+      )}
+
+      {!cargando && anio !== null && resultados.length === 0 && (
+        <p className="text-white">Esta edición todavía no tiene resultados.</p>
+      )}
 
       {/* Botones */}
       <div className="flex flex-wrap gap-3 mb-10">
@@ -199,7 +253,7 @@ const CopaCarpoResultados = () => {
       </div>
 
       {/* GENERAL */}
-      {!filtroActivo && (
+      {!cargando && !filtroActivo && (
         <TablaResultados
           titulo="Tabla General – Copa CARPO"
           datos={resultadosFiltrados}
@@ -207,7 +261,7 @@ const CopaCarpoResultados = () => {
       )}
 
       {/* POR CATEGORÍA */}
-      {filtroActivo && (
+      {!cargando && filtroActivo && (
         <>
           <TablaResultados
             titulo="Senior Masculino"

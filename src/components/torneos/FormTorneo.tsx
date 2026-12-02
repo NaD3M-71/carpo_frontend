@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { useForm } from '@tanstack/react-form'
+import { useForm, useStore } from '@tanstack/react-form'
 import { crearTorneo, actualizarTorneo, type TorneoPayload } from '../../api/torneos'
 import type { Torneo, EstadoTorneo } from '../../types/Torneo'
+import { getEdiciones, mensajeDeError } from '../../api/ediciones'
+import { ETIQUETA_ESTADO, type Edicion } from '../../types/Edicion'
 import { ErrorCampo } from '../forms/CampoForm'
 import { claseInput } from '../forms/campoUtils'
 
@@ -24,6 +26,7 @@ interface TorneoFormValues {
   fechaLimiteInscripcion: string
   descripcion: string
   esCopaCARPO: boolean
+  edicionId: string
   estado: EstadoTorneo
 }
 
@@ -55,11 +58,17 @@ const FormTorneo = ({ torneo, onClose, onSuccess }: Props) => {
       fechaFin: toInputDate(torneo?.fechaFin),
       fechaLimiteInscripcion: toInputDate(torneo?.fechaLimiteInscripcion),
       descripcion: torneo?.descripcion ?? '',
-      esCopaCARPO: torneo?.esCopaCARPO ?? false,
+      esCopaCARPO: torneo?.esCopaCARPO ?? true,
+      edicionId: torneo?.edicionId ? String(torneo.edicionId) : '',
       estado: torneo?.estado ?? 'ABIERTO',
     } as TorneoFormValues,
     onSubmit: async ({ value }) => {
       setError('')
+
+      if (ediciones.length > 0 && !value.edicionId) {
+        setError('Elegí la edición a la que pertenece el torneo.')
+        return
+      }
 
       const payload: TorneoPayload = {
         nombre: value.nombre.trim(),
@@ -73,6 +82,7 @@ const FormTorneo = ({ torneo, onClose, onSuccess }: Props) => {
         }),
         ...(value.descripcion && { descripcion: value.descripcion }),
         esCopaCARPO: value.esCopaCARPO,
+        edicionId: value.edicionId ? Number(value.edicionId) : null,
         estado: value.estado,
       }
 
@@ -86,10 +96,30 @@ const FormTorneo = ({ torneo, onClose, onSuccess }: Props) => {
         onClose()
       } catch (err) {
         console.error(err)
-        setError('No se pudo guardar el torneo. Revisá los datos e intentá de nuevo.')
+        setError(mensajeDeError(err, 'No se pudo guardar el torneo. Revisá los datos e intentá de nuevo.'))
       }
     },
   })
+
+  const [ediciones, setEdiciones] = useState<Edicion[]>([])
+  const edicionSeleccionada = useStore(form.store, (s) => s.values.edicionId)
+
+  // Al crear un torneo, la edición por defecto es la que está abierta.
+  useEffect(() => {
+    getEdiciones()
+      .then((lista) => {
+        setEdiciones(lista)
+        if (!esEdicion) {
+          const abierta = lista.find((ed) => ed.estado === 'EN_CURSO')
+          if (abierta) {
+            form.setFieldValue('edicionId', String(abierta.id))
+            form.setFieldValue('anio', abierta.anio)
+          }
+        }
+      })
+      .catch((err) => console.error('Error cargando ediciones', err))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -193,6 +223,7 @@ const FormTorneo = ({ torneo, onClose, onSuccess }: Props) => {
                   <input
                     id="anio"
                     type="number"
+                    disabled={!!edicionSeleccionada}
                     value={field.state.value}
                     onBlur={field.handleBlur}
                     onChange={(e) => field.handleChange(Number(e.target.value))}
@@ -352,12 +383,45 @@ const FormTorneo = ({ torneo, onClose, onSuccess }: Props) => {
                     className="h-4 w-4 accent-red-600"
                   />
                   <label htmlFor="esCopaCARPO" className="text-sm font-medium text-gray-700">
-                    Copa CARPO
+                    Suma puntos para la Copa CARPO
                   </label>
                 </div>
               )}
             </form.Field>
           </div>
+
+          <form.Field name="edicionId">
+              {(field) => (
+                <div>
+                  <label htmlFor="edicionId" className="block text-sm font-medium text-gray-700 mb-1">Edición *</label>
+                  <select
+                    id="edicionId"
+                    value={field.state.value}
+                    onChange={(e) => {
+                      field.handleChange(e.target.value)
+                      const edicion = ediciones.find((ed) => String(ed.id) === e.target.value)
+                      if (edicion) form.setFieldValue('anio', edicion.anio)
+                    }}
+                    className={INPUT}
+                  >
+                    <option value="" disabled>Seleccionar edición</option>
+                    {ediciones
+                      .filter((ed) => ed.estado === 'EN_CURSO' || String(ed.id) === field.state.value)
+                      .map((ed) => (
+                        <option key={ed.id} value={ed.id}>
+                          {ed.nombre} ({ETIQUETA_ESTADO[ed.estado]})
+                        </option>
+                      ))}
+                  </select>
+                  <p className="mt-1 text-xs text-gray-500">El año del torneo lo define la edición.</p>
+                  {ediciones.length === 0 && (
+                    <p className="mt-1 text-sm text-red-600">
+                      Todavía no hay ediciones. Creala primero en la pantalla de Ediciones.
+                    </p>
+                  )}
+                </div>
+              )}
+          </form.Field>
 
           <form.Subscribe selector={(s) => s.isSubmitting}>
             {(isSubmitting) => (

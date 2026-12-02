@@ -116,6 +116,7 @@ export interface TorneoPayload {
   anio: number
   descripcion?: string
   esCopaCARPO?: boolean
+  edicionId?: number | null
   estado?: string
 }
 

@@ -2,6 +2,9 @@ import { Link, NavLink } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useState } from 'react'
 
+// Roles que ven el acceso al panel de administración.
+const ROLES_PANEL = ['ADMIN', 'SUPERADMIN', 'TESORERO']
+
 const Navbar = () => {
   const { user, logout } = useAuth()
   const [menuAbierto, setMenuAbierto] = useState(false)
@@ -36,6 +39,11 @@ const Navbar = () => {
             <NavLink to="/galeria" className={linkClass}>
               Galería
             </NavLink>
+            {user && ROLES_PANEL.includes(user.rol) && (
+              <NavLink to="/admin" className={linkClass}>
+                Panel
+              </NavLink>
+            )}
           </div>
 
           {/* AUTH DESKTOP */}
@@ -123,6 +131,12 @@ const Navbar = () => {
           >
             Galería
           </NavLink>
+
+          {user && ROLES_PANEL.includes(user.rol) && (
+            <NavLink to="/admin" onClick={() => setMenuAbierto(false)} className={linkClass}>
+              Panel
+            </NavLink>
+          )}
 
           <hr className="border-blue-500" />
 
