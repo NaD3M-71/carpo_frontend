@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getResultados } from '../api/resultados'
+import { getResultados, getTablaCategoria } from '../api/resultados'
 
 type TipoArco =
   | 'COMPUESTO'
@@ -8,12 +8,38 @@ type TipoArco =
   | 'TRADICIONAL'
   | 'RASO'
 
-interface ResultadoAPI {
+// Fila de la tabla general: un arquero con el total de todo el anio
+interface ResultadoGeneralAPI {
   arqueroId: number
   arquero: string
-  TipoArco: TipoArco
-  categoria: string
   sexo: string
+  puntosTotal: number
+  torneosParticipados: number
+  arcos: TipoArco[]
+}
+
+// Fila de una tabla por categoria: puntos acumulados en lo que se tiro en cada torneo
+interface ResultadoCategoriaAPI {
+  arqueroId: number
+  arquero: string
+  sexo: string
+  puntosTotal: number
+  torneosParticipados: number
+}
+
+interface RankingCategoriaAPI {
+  ranking: ResultadoCategoriaAPI[]
+}
+
+interface TablaCategoriaAPI {
+  senior: RankingCategoriaAPI
+  escuela: RankingCategoriaAPI
+}
+
+interface FilaTabla {
+  arqueroId: number
+  arquero: string
+  arco: string
   puntosTotal: number
   torneosParticipados: number
 }
@@ -31,7 +57,7 @@ const TablaResultados = ({
   datos
 }: {
   titulo: string
-  datos: ResultadoAPI[]
+  datos: FilaTabla[]
 }) => {
   if (datos.length === 0) return null
 
@@ -55,7 +81,7 @@ const TablaResultados = ({
             {datos.map(r => (
               <tr key={r.arqueroId} className="border-t">
                 <td className="px-4 py-3">{r.arquero}</td>
-                <td className="px-4 py-3">{r.TipoArco}</td>
+                <td className="px-4 py-3">{r.arco}</td>
                 <td className="px-4 py-3 text-right font-semibold">
                   {r.puntosTotal}
                 </td>
@@ -71,17 +97,19 @@ const TablaResultados = ({
   )
 }
 
+const ANIO = 2026
+
 const CopaCarpoResultados = () => {
-  const [resultados, setResultados] = useState<ResultadoAPI[]>([])
+  const [resultados, setResultados] = useState<ResultadoGeneralAPI[]>([])
+  const [tablaCategoria, setTablaCategoria] = useState<TablaCategoriaAPI | null>(null)
   const [filtroActivo, setFiltroActivo] = useState<TipoArco | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     const fetchResultados = async () => {
       try {
-        const data = await getResultados(2026)
+        const data = await getResultados(ANIO)
         setResultados(data.tablaGeneral)
-        console.log(data.tablaGeneral);
       } catch (error) {
         console.error('Error cargando resultados', error)
       } finally {
@@ -92,30 +120,59 @@ const CopaCarpoResultados = () => {
     fetchResultados()
   }, [])
 
+  // Con un arco seleccionado se pide la tabla por categoria al backend,
+  // que acumula segun el arco y la categoria con la que se tiro cada torneo
+  useEffect(() => {
+    if (!filtroActivo) {
+      setTablaCategoria(null)
+      return
+    }
+
+    let cancelado = false
+
+    const fetchCategoria = async () => {
+      try {
+        const data = await getTablaCategoria(ANIO, filtroActivo)
+        if (!cancelado) setTablaCategoria(data)
+      } catch (error) {
+        console.error('Error cargando tabla por categoria', error)
+      }
+    }
+
+    fetchCategoria()
+
+    return () => {
+      cancelado = true
+    }
+  }, [filtroActivo])
+
   const toggleFiltro = (tipo: TipoArco) => {
     setFiltroActivo(prev => (prev === tipo ? null : tipo))
   }
 
-  const resultadosFiltrados = resultados
-    .filter(r => (filtroActivo ? r.TipoArco === filtroActivo : true))
+  const filasGeneral: FilaTabla[] = [...resultados]
     .sort((a, b) => b.puntosTotal - a.puntosTotal)
+    .map(r => ({
+      arqueroId: r.arqueroId,
+      arquero: r.arquero,
+      arco: r.arcos.join(', '),
+      puntosTotal: r.puntosTotal,
+      torneosParticipados: r.torneosParticipados
+    }))
 
-const senior = resultadosFiltrados.filter(
-  r => r.categoria === 'SENIOR'
-)
+  const aFilas = (lista: ResultadoCategoriaAPI[]): FilaTabla[] =>
+    lista.map(r => ({
+      arqueroId: r.arqueroId,
+      arquero: r.arquero,
+      arco: filtroActivo ?? '',
+      puntosTotal: r.puntosTotal,
+      torneosParticipados: r.torneosParticipados
+    }))
 
-const seniorMasculino = senior.filter(
-  r => r.sexo === 'MASCULINO'
-)
-
-const seniorFemenino = senior.filter(
-  r => r.sexo === 'FEMENINO'
-)
-
-const escuela = resultadosFiltrados.filter(
-  r => r.categoria === 'ESCUELA'
-)
-
+  const senior = tablaCategoria?.senior.ranking ?? []
+  const seniorMasculino = aFilas(senior.filter(r => r.sexo === 'MASCULINO'))
+  const seniorFemenino = aFilas(senior.filter(r => r.sexo === 'FEMENINO'))
+  const escuela = aFilas(tablaCategoria?.escuela.ranking ?? [])
 
   if (loading) {
     return <p className="text-white">Cargando resultados...</p>
@@ -150,7 +207,7 @@ const escuela = resultadosFiltrados.filter(
       {!filtroActivo && (
         <TablaResultados
           titulo="Tabla General – Copa CARPO"
-          datos={resultadosFiltrados}
+          datos={filasGeneral}
         />
       )}
 

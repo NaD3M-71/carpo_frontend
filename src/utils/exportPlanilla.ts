@@ -16,7 +16,7 @@ function buildFilasInscriptos(inscriptos: Participacion[], modalidad: string): s
     type GrupoEstaca = Record<EstacaColor, Record<string, Record<string, Participacion[]>>>
 
     const agrupados = inscriptos.reduce<GrupoEstaca>((acc, p) => {
-      const color = getEstacaColor(p.tipoArco, p.categoriaEspecifica.categoriaGeneral)
+      const color = getEstacaColor(modalidad, p.tipoArco, p.categoriaEspecifica)
       const sexo = p.categoriaEspecifica.requiereSexo ? p.sexo : 'UNISEX'
       acc[color] ??= {}
       acc[color][p.tipoArco] ??= {}
@@ -27,7 +27,7 @@ function buildFilasInscriptos(inscriptos: Participacion[], modalidad: string): s
 
     for (const color of ordenarEstacas(Object.keys(agrupados) as EstacaColor[])) {
       const info = getEstacaInfo(color)
-      rows.push([`${info.emoji} ${info.label.toUpperCase()}`])
+      rows.push([info.label.toUpperCase()])
 
       for (const [tipoArco, sexos] of Object.entries(agrupados[color])) {
         rows.push([`  ${tipoArco}`])

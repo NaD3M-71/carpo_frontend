@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { getMensajeError } from '../../utils/errores'
 import { inscribirseATorneo, getCategoriasPorModalidad } from '../../api/torneos'
 import { useAuth } from '../../context/AuthContext'
 import type { CategoriaEspecifica } from '../../types/CategoriaEspecifica'
@@ -64,7 +65,7 @@ const FormInscripcionTorneo = ({
       navigate(`/torneos/${torneoId}`, { replace: true })
     } catch (error) {
       console.error('Error al inscribirse', error)
-      alert('No se pudo completar la inscripción')
+      alert(getMensajeError(error, 'No se pudo completar la inscripción'))
     } finally {
       setLoading(false)
     }
