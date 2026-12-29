@@ -11,6 +11,7 @@ export interface Torneo {
   lugar: string
   esCopaCARPO: boolean
   anio: number
+  edicionId: number | null
   estado: EstadoTorneo
   activo: boolean
 }

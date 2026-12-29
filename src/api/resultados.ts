@@ -1,5 +1,6 @@
 
 import api from "./axios"
+import { mensajeDeError } from "./ediciones"
 
 // services/resultados.ts
 interface PuntajePayload {
@@ -25,7 +26,7 @@ export const guardarResultados = async (
   return data
 }catch (error) {
     console.error(error)
-    throw new Error('Error al guardar resultados')
+    throw new Error(mensajeDeError(error, 'Error al guardar resultados'))
   }
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { TipoArco } from '../../types/TipoArco'
 import type { RankingResponse } from '../../types/Rankings'
+import { getAnioVigente } from '../../api/ediciones'
 
 
 interface Props {
@@ -14,8 +15,11 @@ const RankingArcoCard = ({ tipoArco }: Props) => {
   useEffect(() => {
     const fetchRanking = async () => {
       try {
+        // Edición vigente: si todavía no hay ediciones, la tarjeta no se muestra.
+        const anio = await getAnioVigente()
+        if (anio === null) return
         const res = await fetch(
-          `${import.meta.env.VITE_API_URL}/participaciones/tabla-categoria/2026/${tipoArco}`
+          `${import.meta.env.VITE_API_URL}/participaciones/tabla-categoria/${anio}/${tipoArco}`
         )
         const json = await res.json()
         setData(json)

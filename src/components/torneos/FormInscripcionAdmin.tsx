@@ -35,7 +35,7 @@ const FormInscripcionAdmin = ({
   const [loading, setLoading] = useState(false)
 
   const esAdmin =
-    user?.rol === 'ADMIN' || user?.rol === 'SUPER_ADMIN'
+    user?.rol === 'ADMIN' || user?.rol === 'SUPERADMIN'
 
   // 🔒 Seguridad frontend básica
   if (!user || !esAdmin) return null
