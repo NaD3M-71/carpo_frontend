@@ -8,7 +8,7 @@ import {
   useTable,
 } from '@tanstack/react-table'
 import { useNavigate, useParams } from 'react-router-dom'
-import { getResultados } from '../api/resultados'
+import { getResultados, getTablaCategoria } from '../api/resultados'
 import { getAnioVigente, getEdiciones } from '../api/ediciones'
 import { ETIQUETA_ESTADO, type Edicion } from '../types/Edicion'
 
@@ -69,11 +69,11 @@ const features = tableFeatures({
   sortFns: { text: sortFn_text },
 })
 
-const helper = createColumnHelper<typeof features, ResultadoAPI>()
+const helper = createColumnHelper<typeof features, FilaTabla>()
 
 const columns = helper.columns([
   helper.accessor('arquero', { header: 'Arquero', sortFn: 'text' }),
-  helper.accessor('TipoArco', { header: 'Arco', sortFn: 'text' }),
+  helper.accessor('arco', { header: 'Arco', sortFn: 'text' }),
   helper.accessor('puntosTotal', { header: 'Puntos' }),
   helper.accessor('torneosParticipados', { header: 'Torneos' }),
 ])
@@ -151,11 +151,25 @@ const TablaResultados = ({
   )
 }
 
-const ANIO = 2026
+// Convierte una lista de una tabla por categoria en filas de la tabla; el arco es el que se filtro.
+const aFilas = (lista: ResultadoCategoriaAPI[], arco: string): FilaTabla[] =>
+  lista.map(r => ({
+    arqueroId: r.arqueroId,
+    arquero: r.arquero,
+    arco,
+    puntosTotal: r.puntosTotal,
+    torneosParticipados: r.torneosParticipados
+  }))
 
 const CopaCarpoResultados = () => {
   const [resultados, setResultados] = useState<ResultadoGeneralAPI[]>([])
-  const [tablaCategoria, setTablaCategoria] = useState<TablaCategoriaAPI | null>(null)
+  // La tabla por categoria se guarda con el año y el arco con los que se pidió,
+  // para no mostrar datos de otra selección mientras llega la nueva.
+  const [tablaCategoria, setTablaCategoria] = useState<{
+    anio: number
+    arco: TipoArco
+    data: TablaCategoriaAPI
+  } | null>(null)
   const [filtroActivo, setFiltroActivo] = useState<TipoArco | null>(null)
   const [loading, setLoading] = useState(true)
   const [ediciones, setEdiciones] = useState<Edicion[]>([])
@@ -199,34 +213,76 @@ const CopaCarpoResultados = () => {
     }
   }, [anio])
 
+  const toggleFiltro = (tipo: TipoArco) => {
+    setFiltroActivo(prev => (prev === tipo ? null : tipo))
+  }
+
   // Con un arco seleccionado se pide la tabla por categoria al backend,
-  // que acumula segun el arco y la categoria con la que se tiro cada torneo
+  // que acumula segun el arco y la categoria con la que se tiro cada torneo.
   useEffect(() => {
-    if (!filtroActivo) {
-      setTablaCategoria(null)
-      return
+    if (!filtroActivo || anio === undefined || anio === null || !Number.isInteger(anio)) return
+
+    let vigente = true
+    getTablaCategoria(anio, filtroActivo)
+      .then((data: TablaCategoriaAPI) => {
+        if (vigente) setTablaCategoria({ anio, arco: filtroActivo, data })
+      })
+      .catch(error => {
+        console.error('Error cargando tabla por categoria', error)
+        if (vigente) {
+          setTablaCategoria({
+            anio,
+            arco: filtroActivo,
+            data: { senior: { ranking: [] }, escuela: { ranking: [] } }
+          })
+        }
+      })
+    return () => {
+      vigente = false
     }
+  }, [anio, filtroActivo])
 
   // Las listas se memorizan para que cada tabla reciba datos estables.
   // El orden por puntos lo resuelve cada tabla (se puede cambiar con un clic en el encabezado).
-  const resultadosFiltrados = useMemo(
-    () => resultados.filter(r => (filtroActivo ? r.TipoArco === filtroActivo : true)),
-    [resultados, filtroActivo]
+  const filasGeneral = useMemo<FilaTabla[]>(
+    () =>
+      resultados.map(r => ({
+        arqueroId: r.arqueroId,
+        arquero: r.arquero,
+        arco: r.arcos.join(', '),
+        puntosTotal: r.puntosTotal,
+        torneosParticipados: r.torneosParticipados
+      })),
+    [resultados]
   )
 
+  const tablaActual =
+    filtroActivo && tablaCategoria && tablaCategoria.anio === anio && tablaCategoria.arco === filtroActivo
+      ? tablaCategoria.data
+      : null
+  const cargandoCategoria = filtroActivo !== null && tablaActual === null
+
   const seniorMasculino = useMemo(
-    () => resultadosFiltrados.filter(r => r.categoria === 'SENIOR' && r.sexo === 'MASCULINO'),
-    [resultadosFiltrados]
+    () =>
+      aFilas(
+        (tablaActual?.senior.ranking ?? []).filter(r => r.sexo === 'MASCULINO'),
+        filtroActivo ?? ''
+      ),
+    [tablaActual, filtroActivo]
   )
 
   const seniorFemenino = useMemo(
-    () => resultadosFiltrados.filter(r => r.categoria === 'SENIOR' && r.sexo === 'FEMENINO'),
-    [resultadosFiltrados]
+    () =>
+      aFilas(
+        (tablaActual?.senior.ranking ?? []).filter(r => r.sexo === 'FEMENINO'),
+        filtroActivo ?? ''
+      ),
+    [tablaActual, filtroActivo]
   )
 
   const escuela = useMemo(
-    () => resultadosFiltrados.filter(r => r.categoria === 'ESCUELA'),
-    [resultadosFiltrados]
+    () => aFilas(tablaActual?.escuela.ranking ?? [], filtroActivo ?? ''),
+    [tablaActual, filtroActivo]
   )
 
   return (
@@ -294,7 +350,11 @@ const CopaCarpoResultados = () => {
       )}
 
       {/* POR CATEGORÍA */}
-      {!cargando && filtroActivo && (
+      {!cargando && filtroActivo && cargandoCategoria && (
+        <p className="text-white">Cargando resultados...</p>
+      )}
+
+      {!cargando && filtroActivo && !cargandoCategoria && (
         <>
           <TablaResultados
             titulo="Senior Masculino"
