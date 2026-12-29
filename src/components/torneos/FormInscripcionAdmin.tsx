@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { getMensajeError } from '../../utils/errores'
 import { inscribirseATorneo, getCategoriasPorModalidad } from '../../api/torneos'
 import { getArqueros } from '../../api/torneos'
 import { useAuth } from '../../context/AuthContext'
@@ -76,7 +77,7 @@ const FormInscripcionAdmin = ({
       navigate(`/torneos/${torneoId}`, { replace: true })
     } catch (error) {
       console.error(error)
-      alert('No se pudo inscribir al arquero')
+      alert(getMensajeError(error, 'No se pudo inscribir al arquero'))
     } finally {
       setLoading(false)
     }

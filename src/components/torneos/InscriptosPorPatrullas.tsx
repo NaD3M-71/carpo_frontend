@@ -28,7 +28,7 @@ const InscriptosPorPatrullas = ({ inscriptos, modalidad }: Props) => {
     type GrupoEstaca = Record<EstacaColor, Record<string, Record<string, Participacion[]>>>
 
     const agrupados = inscriptos.reduce<GrupoEstaca>((acc, p) => {
-      const color = getEstacaColor(p.tipoArco, p.categoriaEspecifica.categoriaGeneral)
+      const color = getEstacaColor(modalidad, p.tipoArco, p.categoriaEspecifica)
       const sexo = p.categoriaEspecifica.requiereSexo ? p.sexo : 'UNISEX'
       acc[color] ??= {}
       acc[color][p.tipoArco] ??= {}
@@ -48,7 +48,11 @@ const InscriptosPorPatrullas = ({ inscriptos, modalidad }: Props) => {
           return (
             <section key={color} className="border-4 border-white rounded-lg p-4 space-y-4">
               <h2 className="text-xl font-bold text-white">
-                {info.emoji} {info.label.toUpperCase()}
+                <span
+                  className="mr-2 inline-block h-4 w-4 rounded-full border-2 border-white align-middle"
+                  style={{ backgroundColor: info.hex }}
+                />
+                {info.label.toUpperCase()}
               </h2>
               {Object.entries(divisiones).map(([tipoArco, sexos]) => (
                 <div key={tipoArco} className="space-y-2">

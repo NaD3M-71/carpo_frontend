@@ -38,3 +38,11 @@ export const getResultados = async (anio :number) =>{
 
   return res.json()
 }
+
+export const getTablaCategoria = async (anio: number, tipoArco: string) => {
+  const res = await fetch(
+    `${import.meta.env.VITE_API_URL}/participaciones/tabla-categoria/${anio}/${tipoArco}`
+  )
+
+  return res.json()
+}

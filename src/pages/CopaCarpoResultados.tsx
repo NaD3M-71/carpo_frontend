@@ -19,12 +19,38 @@ type TipoArco =
   | 'TRADICIONAL'
   | 'RASO'
 
-interface ResultadoAPI {
+// Fila de la tabla general: un arquero con el total de todo el anio
+interface ResultadoGeneralAPI {
   arqueroId: number
   arquero: string
-  TipoArco: TipoArco
-  categoria: string
   sexo: string
+  puntosTotal: number
+  torneosParticipados: number
+  arcos: TipoArco[]
+}
+
+// Fila de una tabla por categoria: puntos acumulados en lo que se tiro en cada torneo
+interface ResultadoCategoriaAPI {
+  arqueroId: number
+  arquero: string
+  sexo: string
+  puntosTotal: number
+  torneosParticipados: number
+}
+
+interface RankingCategoriaAPI {
+  ranking: ResultadoCategoriaAPI[]
+}
+
+interface TablaCategoriaAPI {
+  senior: RankingCategoriaAPI
+  escuela: RankingCategoriaAPI
+}
+
+interface FilaTabla {
+  arqueroId: number
+  arquero: string
+  arco: string
   puntosTotal: number
   torneosParticipados: number
 }
@@ -62,7 +88,7 @@ const TablaResultados = ({
   datos
 }: {
   titulo: string
-  datos: ResultadoAPI[]
+  datos: FilaTabla[]
 }) => {
   const table = useTable({
     features,
@@ -125,8 +151,11 @@ const TablaResultados = ({
   )
 }
 
+const ANIO = 2026
+
 const CopaCarpoResultados = () => {
-  const [resultados, setResultados] = useState<ResultadoAPI[]>([])
+  const [resultados, setResultados] = useState<ResultadoGeneralAPI[]>([])
+  const [tablaCategoria, setTablaCategoria] = useState<TablaCategoriaAPI | null>(null)
   const [filtroActivo, setFiltroActivo] = useState<TipoArco | null>(null)
   const [loading, setLoading] = useState(true)
   const [ediciones, setEdiciones] = useState<Edicion[]>([])
@@ -170,9 +199,13 @@ const CopaCarpoResultados = () => {
     }
   }, [anio])
 
-  const toggleFiltro = (tipo: TipoArco) => {
-    setFiltroActivo(prev => (prev === tipo ? null : tipo))
-  }
+  // Con un arco seleccionado se pide la tabla por categoria al backend,
+  // que acumula segun el arco y la categoria con la que se tiro cada torneo
+  useEffect(() => {
+    if (!filtroActivo) {
+      setTablaCategoria(null)
+      return
+    }
 
   // Las listas se memorizan para que cada tabla reciba datos estables.
   // El orden por puntos lo resuelve cada tabla (se puede cambiar con un clic en el encabezado).
@@ -256,7 +289,7 @@ const CopaCarpoResultados = () => {
       {!cargando && !filtroActivo && (
         <TablaResultados
           titulo="Tabla General – Copa CARPO"
-          datos={resultadosFiltrados}
+          datos={filasGeneral}
         />
       )}
 

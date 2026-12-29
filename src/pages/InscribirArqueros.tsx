@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { getMensajeError } from '../utils/errores'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 
@@ -106,7 +107,7 @@ const InscribirArqueros = () => {
       setInvitadoClub('')
     } catch (error) {
       console.error(error)
-      alert('No se pudo inscribir el arquero')
+      alert(getMensajeError(error, 'No se pudo inscribir el arquero'))
     } finally {
       setLoading(false)
     }
